@@ -1,21 +1,25 @@
 import argparse
-from pathlib import Path
 
 import gymnasium as gym
 import torch
-from gymnasium.wrappers import RecordVideo
 
+from paths import DATA_DIR, VIDEO_DIR, ensure_dirs, existing_lrs, lr_tag
 from pg_cartpole import PolicyNetwork
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-VIDEO_DIR = DATA_DIR / "videos"
 
-
-def load_policy(lr: float, device="cpu"):
+def load_policy(lr: float) -> PolicyNetwork:
     """Load saved policy weights for a given learning rate."""
+    path = DATA_DIR / f"policy_{lr_tag(lr)}.pt"
+    if not path.exists():
+        available = existing_lrs()
+        hint = f"Available: {available}" if available else "No policies on disk yet."
+        raise FileNotFoundError(
+            f"No policy for lr={lr} at {path}. {hint}\nRun experiment.py first."
+        )
+
     env = gym.make("CartPole-v1")
     policy = PolicyNetwork(env.observation_space.shape[0], env.action_space.n)
-    state = torch.load(DATA_DIR / f"policy_lr_{lr}.pt", map_location=device)
+    state = torch.load(path, map_location="cpu")
     policy.load_state_dict(state)
     policy.eval()
     env.close()
@@ -36,24 +40,6 @@ def run_episode(env, policy, seed=0):
     return total
 
 
-def record_video(lr: float, episodes: int = 3):
-    """Record episodes to data/videos/lr_<lr>.mp4 (headless-friendly)."""
-    VIDEO_DIR.mkdir(parents=True, exist_ok=True)
-    policy = load_policy(lr)
-
-    env = gym.make("CartPole-v1", render_mode="rgb_array")
-    env = RecordVideo(
-        env,
-        video_folder=str(VIDEO_DIR),
-        name_prefix=f"lr_{lr}",
-        episode_trigger=lambda ep: ep < episodes,
-    )
-    for ep in range(episodes):
-        total = run_episode(env, policy, seed=ep)
-        print(f"[video] lr={lr} ep={ep} return={total:.1f}")
-    env.close()
-
-
 def play_human(lr: float, episodes: int = 3):
     """Open a live window (requires display)."""
     policy = load_policy(lr)
@@ -64,15 +50,59 @@ def play_human(lr: float, episodes: int = 3):
     env.close()
 
 
-if __name__ == "__main__":
+def record_video(lr: float, episodes: int = 3):
+    """Record episodes to data/CartPole/videos/lr_<lr>.mp4 (headless-friendly)."""
+    from gymnasium.wrappers import RecordVideo
+
+    policy = load_policy(lr)
+    env = gym.make("CartPole-v1", render_mode="rgb_array")
+    env = RecordVideo(
+        env,
+        video_folder=str(VIDEO_DIR),
+        name_prefix=lr_tag(lr),
+        episode_trigger=lambda ep: ep < episodes,
+    )
+    for ep in range(episodes):
+        total = run_episode(env, policy, seed=ep)
+        print(f"[video] lr={lr} ep={ep} return={total:.1f}")
+    env.close()
+
+
+def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lr", type=float, default=0.1,
-                        choices=[0.01, 0.1, 0.5])
+    parser.add_argument(
+        "--lr",
+        type=float,
+        default=None,
+        help="Learning rate of the policy to visualize",
+    )
+    parser.add_argument(
+        "--all", action="store_true", help="Visualize every lr that has weights on disk"
+    )
     parser.add_argument("--mode", choices=["video", "human"], default="video")
     parser.add_argument("--episodes", type=int, default=3)
     args = parser.parse_args()
 
-    if args.mode == "video":
-        record_video(args.lr, args.episodes)
+    ensure_dirs()
+
+    if args.all:
+        lrs = existing_lrs()
+        if not lrs:
+            raise SystemExit("No policies found. Run experiment.py first.")
+    elif args.lr is not None:
+        lrs = [args.lr]
     else:
-        play_human(args.lr, args.episodes)
+        raise SystemExit(
+            "Provide --lr <float> or --all. "
+            "Example: --lr 0.01 --mode human --episodes 25"
+        )
+
+    for lr in lrs:
+        if args.mode == "video":
+            record_video(lr, args.episodes)
+        else:
+            play_human(lr, args.episodes)
+
+
+if __name__ == "__main__":
+    main()

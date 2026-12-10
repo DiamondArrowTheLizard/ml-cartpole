@@ -1,10 +1,9 @@
-import csv
-from pathlib import Path
-
 import gymnasium as gym
 import numpy as np
 import torch
 from torch import nn, optim
+
+from paths import DATA_DIR, lr_tag
 
 
 class PolicyNetwork(nn.Module):
@@ -41,23 +40,8 @@ def compute_returns(rewards, gamma=0.99):
     return returns
 
 
-def save_history(history, lr, out_dir: Path):
-    """Persist per-episode returns as .npz and .csv."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    episodes = np.arange(1, len(history) + 1)
-    returns = np.asarray(history, dtype=np.float32)
-
-    np.savez(out_dir / f"lr_{lr}.npz", episodes=episodes, returns=returns)
-
-    with open(out_dir / f"lr_{lr}.csv", "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["episode", "return"])
-        writer.writerows(zip(episodes.tolist(), returns.tolist()))
-
-
-def train(lr, episodes=1000, gamma=0.99, seed=42, log_every=100,
-          out_dir: Path | None = None):
-    """Train REINFORCE on CartPole-v1; persist history & weights if out_dir given."""
+def train(lr, episodes=1000, gamma=0.99, seed=42, log_every=100):
+    """Train REINFORCE on CartPole-v1; save weights to data/CartPole/."""
     torch.manual_seed(seed)
     np.random.seed(seed)
 
@@ -79,13 +63,12 @@ def train(lr, episodes=1000, gamma=0.99, seed=42, log_every=100,
         optimizer.step()
 
         if (ep + 1) % log_every == 0:
-            print(f"lr={lr:<5} ep={ep + 1:<5} "
+            print(f"lr={lr:<6} ep={ep + 1:<5} "
                   f"avg_return={np.mean(history[-log_every:]):.1f}")
 
     env.close()
 
-    if out_dir is not None:
-        save_history(history, lr, out_dir)
-        torch.save(policy.state_dict(), out_dir / f"policy_lr_{lr}.pt")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    torch.save(policy.state_dict(), DATA_DIR / f"policy_{lr_tag(lr)}.pt")
 
     return history, policy
