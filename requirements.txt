@@ -1,4 +1,7 @@
 torch
 numpy
 gymnasium
+gymnasium[other]
+gymnasium[classic-control]
 matplotlib
+moviepy

@@ -1,3 +1,6 @@
+import csv
+from pathlib import Path
+
 import gymnasium as gym
 import numpy as np
 import torch
@@ -11,19 +14,16 @@ class PolicyNetwork(nn.Module):
         self.fc2 = nn.Linear(hidden, act_dim)
 
     def forward(self, x):
-        x = torch.relu(self.fc1(x))
-        return torch.softmax(self.fc2(x), dim=-1)
+        return torch.softmax(self.fc2(torch.relu(self.fc1(x))), dim=-1)
 
 
 def collect_episode(env, policy):
-    """Roll out one episode; return log-probs, rewards and total return."""
     log_probs, rewards = [], []
     state, _ = env.reset()
     done = False
     while not done:
         state_t = torch.as_tensor(state, dtype=torch.float32)
-        probs = policy(state_t)
-        dist = torch.distributions.Categorical(probs)
+        dist = torch.distributions.Categorical(policy(state_t))
         action = dist.sample()
         log_probs.append(dist.log_prob(action))
         state, reward, terminated, truncated, _ = env.step(action.item())
@@ -41,8 +41,23 @@ def compute_returns(rewards, gamma=0.99):
     return returns
 
 
-def train(lr, episodes=1000, gamma=0.99, seed=42, log_every=100):
-    """Train REINFORCE on CartPole-v1 and return per-episode returns."""
+def save_history(history, lr, out_dir: Path):
+    """Persist per-episode returns as .npz and .csv."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    episodes = np.arange(1, len(history) + 1)
+    returns = np.asarray(history, dtype=np.float32)
+
+    np.savez(out_dir / f"lr_{lr}.npz", episodes=episodes, returns=returns)
+
+    with open(out_dir / f"lr_{lr}.csv", "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["episode", "return"])
+        writer.writerows(zip(episodes.tolist(), returns.tolist()))
+
+
+def train(lr, episodes=1000, gamma=0.99, seed=42, log_every=100,
+          out_dir: Path | None = None):
+    """Train REINFORCE on CartPole-v1; persist history & weights if out_dir given."""
     torch.manual_seed(seed)
     np.random.seed(seed)
 
@@ -55,18 +70,22 @@ def train(lr, episodes=1000, gamma=0.99, seed=42, log_every=100):
         log_probs, rewards, total = collect_episode(env, policy)
         history.append(total)
 
-        returns = torch.tensor(compute_returns(rewards, gamma), dtype=torch.float32)
+        returns = torch.tensor(compute_returns(rewards, gamma))
         returns = (returns - returns.mean()) / (returns.std() + 1e-8)
-
         loss = torch.stack([-lp * G for lp, G in zip(log_probs, returns)]).sum()
+
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
 
         if (ep + 1) % log_every == 0:
-            print(
-                f"lr={lr:<5} ep={ep + 1:<5} avg_return={np.mean(history[-log_every:]):.1f}"
-            )
+            print(f"lr={lr:<5} ep={ep + 1:<5} "
+                  f"avg_return={np.mean(history[-log_every:]):.1f}")
 
     env.close()
-    return history
+
+    if out_dir is not None:
+        save_history(history, lr, out_dir)
+        torch.save(policy.state_dict(), out_dir / f"policy_lr_{lr}.pt")
+
+    return history, policy
