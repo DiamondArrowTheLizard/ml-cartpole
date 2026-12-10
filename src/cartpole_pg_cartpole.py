@@ -3,7 +3,7 @@ import numpy as np
 import torch
 from torch import nn, optim
 
-from paths import DATA_DIR, lr_tag
+from cartpole_paths import DATA_DIR, lr_tag
 
 
 class PolicyNetwork(nn.Module):

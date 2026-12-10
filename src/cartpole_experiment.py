@@ -5,8 +5,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from paths import DATA_DIR, ensure_dirs, existing_lrs, lr_tag
-from pg_cartpole import train
+from cartpole_paths import DATA_DIR, ensure_dirs, existing_lrs, lr_tag
+from cartpole_pg_cartpole import train
 
 DEFAULT_LRS = [0.01, 0.1, 0.5]
 

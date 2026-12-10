@@ -3,8 +3,8 @@ import argparse
 import gymnasium as gym
 import torch
 
-from paths import DATA_DIR, VIDEO_DIR, ensure_dirs, existing_lrs, lr_tag
-from pg_cartpole import PolicyNetwork
+from cartpole_paths import DATA_DIR, VIDEO_DIR, ensure_dirs, existing_lrs, lr_tag
+from cartpole_pg_cartpole import PolicyNetwork
 
 
 def load_policy(lr: float) -> PolicyNetwork:
